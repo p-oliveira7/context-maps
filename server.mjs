@@ -14,6 +14,7 @@ import {writeZip,readZip} from './zip.mjs';
 import {createCollections} from './collections.mjs';
 import {sendRequest} from './send.mjs';
 import {createSessions} from './sessions.mjs';
+import {createCapture} from './capture.mjs';
 
 const root=path.dirname(fileURLToPath(import.meta.url));
 const dataDir=path.resolve(process.env.PRESENTATIONS_DIR||path.join(root,'presentations'));
@@ -250,6 +251,8 @@ function pickFolder(){
 
 /* ---------- API ---------- */
 const sessions=createSessions();
+const capture=createCapture();
+process.on('exit',()=>{try{capture.stop();}catch{}});for(const sig of ['SIGINT','SIGTERM'])process.once(sig,()=>{try{capture.stop();}catch{}process.exit(0);});
 const LOCAL_HOST=/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 async function api(req,res,url){
  if(!LOCAL_HOST.test(req.headers.host||''))return fail(res,403,'Acesso negado');
@@ -284,6 +287,16 @@ async function api(req,res,url){
   if(!parts[1])return send(res,200,{dir:sessions.dir,sessions:await sessions.list()});
   const found=parts[2]?await sessions.read(decodeURIComponent(parts[1]),decodeURIComponent(parts[2])):null;
   return found?send(res,200,found):fail(res,404,'Sessão não encontrada');
+ }
+ if(parts[0]==='capture'){ // navegador com captura de requisições (dados do login passam aqui: o cabeçalho é exigido também no GET)
+  if(req.headers['x-context-maps']!=='1')return fail(res,403,'Acesso negado');
+  if(req.method==='GET'&&!parts[1])return send(res,200,capture.list(url.searchParams.get('rev')??-1));
+  if(req.method==='GET'&&parts[1]==='entries'&&parts[2]){const d=capture.detail(parts[2]);return d?send(res,200,d):fail(res,404,'Requisição não encontrada');}
+  if(req.method!=='POST')return fail(res,405,'Método não permitido');
+  if(parts[1]==='start')return send(res,200,await capture.start(await jsonBody(req)));
+  if(parts[1]==='stop')return send(res,200,capture.stop());
+  if(parts[1]==='clear'){capture.clear();return send(res,200,capture.info());}
+  return fail(res,404,'Rota inexistente');
  }
  if(parts[0]==='send'){ // cliente de API: o servidor faz a chamada (sem CORS); só http/https
   if(req.method!=='POST')return fail(res,405,'Método não permitido');
