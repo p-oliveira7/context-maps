@@ -10,6 +10,7 @@ import {openSequenceEditor} from './sequence-editor.js?v=2';
 import {openApiViewer,mountSwagger,thumbnailSvg,endpointsOf,findEndpoint,closeSecondaryPanel} from './openapi.js?v=9';
 import {openSessionViewer,openSessionDialog,loadSessionCard} from './session.js?v=3';
 import {sessionCardSvg} from './session-core.js?v=2';
+import {openBrowserFlow,openBrowserDialog,browserCardSvg} from './browser-flow.js?v=1';
 import {openDrawing} from './drawing.js?v=7';
 applyStatic();
 const $=s=>document.querySelector(s), viewport=$('#viewport'), world=$('#world');
@@ -71,6 +72,7 @@ function openImage(node,index=0){
  const image=imagesOf(node)[index];
  if(image?.kind==='openapi'&&image.source){openApiImage(node,image);return;} // especificação: abre o Swagger UI interativo
  if(image?.kind==='drawing'){openDrawingFor(node,index);return;} // desenho: abre o Excalidraw na janela lateral
+ if(image?.kind==='browser'){openBrowserImage(node,image);return;} // fluxo no navegador: abre o Chrome controlado e o painel de requisições
  if(image?.kind==='session'){openSessionImage(node,image);return;} // sessão do Claude: abre a conversa na janela lateral, no ponto marcado
  const d=$('dialog');
  gallery.images=imagesOf(node);gallery.index=index;showGalleryImage();
@@ -91,6 +93,7 @@ function imageButton(node,image,index){
  if(image.kind==='openapi')button.classList.add('is-diagram','is-openapi');
  if(image.kind==='drawing')button.classList.add('is-diagram','is-drawing');
  if(image.kind==='session')button.classList.add('is-diagram','is-session');
+ if(image.kind==='browser')button.classList.add('is-diagram','is-browser');
  button.onclick=()=>openImage(node,index);return button;
 }
 function imageBadge(node){
@@ -111,6 +114,10 @@ function imageItem(node,image,index){
  if(image.kind==='session'){
   const edit=document.createElement('button');edit.type='button';edit.textContent=t('sessionReplaceShort');edit.setAttribute('aria-label',t('sessionReplaceFor',nameOf(node)));
   edit.onclick=()=>openSessionDialogFor(node,index);tools.append(edit);
+ }
+ if(image.kind==='browser'){
+  const edit=document.createElement('button');edit.type='button';edit.textContent=t('edit');edit.setAttribute('aria-label',t('bfEditFor',nameOf(node)));
+  edit.onclick=()=>openBrowserDialogFor(node,index);tools.append(edit);
  }
  if(image.kind==='drawing'){
   const edit=document.createElement('button');edit.type='button';edit.textContent=t('edit');edit.setAttribute('aria-label',t('drawingEditFor',nameOf(node)));
@@ -592,6 +599,7 @@ function radialItems(node,depth,picker,anchor){
   {icon:'⧉',label:'OpenAPI',aria:t('openApiAddFor',nameOf(node)),run:()=>openApiDialog(node,null)},
   {icon:'✐',label:t('drawing'),aria:t('drawingAddFor',nameOf(node)),run:()=>openDrawingFor(node,null,{edit:true})},
   {icon:'❯',label:t('session'),aria:t('sessionAddFor',nameOf(node)),run:()=>openSessionDialogFor(node,null)},
+  {icon:'◫',label:t('bfName'),aria:t('bfAddFor',nameOf(node)),run:()=>openBrowserDialogFor(node,null)},
   {icon:'{ }',label:t('apiButton'),aria:t('apiAttach'),run:()=>startAttach(node)},
   {icon:'↗',label:t('link'),aria:t('addLink'),run:()=>addLink(node)});
  items.push({icon:'⇄',label:t('relate'),aria:t('relateIdea'),run:()=>startRelate(node)},{icon:'⧉',label:t('duplicate'),aria:t('duplicateIdea'),run:()=>duplicateNode(node)},{icon:'⎘',label:t('copy'),aria:t('copyIdea'),run:()=>copyNode(node)});
@@ -759,6 +767,26 @@ async function openSessionImage(node,image){
  if(!card)return showToast(t('sessionOpenError'));
  panelFocusId=node.id;
  openSessionViewer({session:card.session,anchor:image.anchor??card.anchor,title:image.title||nameOf(node),t});
+}
+
+/* Fluxo no navegador: a URL inicial e as requisições destacadas ficam no card; a miniatura é um SVG gerado */
+const browserThumb=entry=>store.upload(doc.id,new File([browserCardSvg(entry,entry.title||'')],'browser.svg',{type:'image/svg+xml'}));
+function openBrowserDialogFor(node,index=null){
+ const existing=index===null?null:imagesOf(node)[index]||null;
+ openBrowserDialog({t,current:existing?{title:existing.title,url:existing.url}:null,onPick:async({title,url})=>{
+  const entry=existing||{kind:'browser',watch:[]};
+  Object.assign(entry,{kind:'browser',title,url,alt:t('bfAlt',title,nameOf(node))});
+  try{entry.src=await browserThumb(entry);}catch{return showToast(t('saveError'));}
+  if(!existing)(node.images||=[]).push(entry);
+  commit();render();showToast(t(existing?'bfUpdated':'bfAdded',title),true);
+  if(!existing)openBrowserImage(node,entry);
+ }});
+}
+function openBrowserImage(node,entry){
+ panelFocusId=node.id;let changed=false;
+ openBrowserFlow({flow:{url:entry.url,watch:entry.watch||[],ignore:entry.ignore||[]},title:entry.title||nameOf(node),t,
+  onChange:flow=>{entry.url=flow.url;entry.watch=flow.watch;entry.ignore=flow.ignore;changed=true;commit(`browser:${node.id}`);},
+  onClose:async()=>{if(!changed)return;try{entry.src=await browserThumb(entry);commit();render();}catch{setStatus(t('saveError'),'error');}}});
 }
 
 /* Desenhos livres (Excalidraw sob demanda): a cena fica no card, a miniatura é um SVG; abre na janela lateral */
